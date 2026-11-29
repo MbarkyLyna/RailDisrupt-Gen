@@ -1,6 +1,7 @@
 """Backends: Ollama (local open-source LLM) and a deterministic mock."""
 import json
 import random
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -17,7 +18,11 @@ SYSTEM = (
     "Rules: station must be on the line; longer disruptions need higher "
     "severity; weather/infrastructure_works need a speed restriction below "
     "line max; power_outage has no speed restriction; "
-    "use null for speed_restriction_kmh when not applicable."
+    "use null for speed_restriction_kmh when not applicable. "
+    "Formats: start_time is HH:MM (24h); duration_min 5-720; "
+    "affected_trains 0-200; expected_delay_min 0-900; "
+    "speed_restriction_kmh 10-140 or null; title 3-100 chars; "
+    "description 10-500 chars."
 )
 
 
@@ -52,8 +57,14 @@ class OllamaBackend:
         req = urllib.request.Request(
             self.url + "/api/generate", data=body,
             headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=self.timeout) as r:  # nosec B310
-            raw = r.read(MAX_RESPONSE_BYTES + 1)
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:  # nosec B310
+                raw = r.read(MAX_RESPONSE_BYTES + 1)
+        except urllib.error.HTTPError as e:
+            detail = e.read(300).decode("utf-8", "replace")
+            raise RuntimeError(f"Ollama HTTP {e.code}: {detail}") from None
+        except urllib.error.URLError as e:
+            raise RuntimeError(f"cannot reach Ollama: {e.reason}") from None
         if len(raw) > MAX_RESPONSE_BYTES:
             raise ValueError("LLM response too large")
         return json.loads(json.loads(raw)["response"])

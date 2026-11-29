@@ -32,20 +32,18 @@ FIELDS = {
 
 
 def json_schema() -> dict:
-    """JSON Schema sent to the LLM (structured output)."""
+    """Simplified JSON Schema sent to the LLM (types + enums only).
+
+    Ranges, formats and lengths are enforced locally by validate_schema(),
+    because some Ollama versions reject richer schema keywords (HTTP 400).
+    """
     props = {}
     for name, (typ, c) in FIELDS.items():
         p = {"type": "integer" if typ is int else "string"}
         if "enum" in c:
             p["enum"] = c["enum"]
-        if "pattern" in c:
-            p["pattern"] = "^" + c["pattern"] + "$"
-        if "min_len" in c:
-            p["minLength"], p["maxLength"] = c["min_len"], c["max_len"]
-        if "min" in c:
-            p["minimum"], p["maximum"] = c["min"], c["max"]
         if c.get("nullable"):
-            p["type"] = [p["type"], "null"]
+            p = {"anyOf": [p, {"type": "null"}]}
         props[name] = p
     return {"type": "object", "properties": props,
             "required": list(FIELDS), "additionalProperties": False}
